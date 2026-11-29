@@ -293,6 +293,7 @@ input:disabled,select:disabled{opacity:.4}
         <button type="button" class="pillbtn" id="btnUndo" title="Undo (Ctrl+Z)">Undo</button>
         <button type="button" class="pillbtn" id="btnRedo" title="Redo (Ctrl+Shift+Z)">Redo</button>
         <button type="button" class="pillbtn solid" id="btnAuto" title="Place every part by the layout rules">Auto-arrange</button>
+        <button type="button" class="pillbtn" id="btnSnap" title="Save a high-resolution picture of the view, from the angle you see it">Snapshot</button>
         <button type="button" class="pillbtn" id="btnExport">Export PNG</button>
       </div>
     </div>
@@ -4067,6 +4068,18 @@ function withState(tmp,fn){
   var out;try{out=fn();}finally{state=normalizeState(JSON.parse(cur));selected=sel;rebuildShell();syncAll();refreshUI();}
   return out;
 }
+/* snapshot: the view exactly as the camera sees it, rendered at about 4K (long side 3840 px, at least 2x the screen) */
+function snapshot(){
+  var vw=Math.max(50,vp.clientWidth),vh=Math.max(50,vp.clientHeight),gl=renderer.getContext(),vd=gl.getParameter(gl.MAX_VIEWPORT_DIMS)||[4096,4096];
+  var cap=Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)||4096,vd[0],vd[1],8192),long=Math.max(vw,vh);
+  var k=Math.min(Math.max(2,3840/long),cap/long),w=Math.round(vw*k),h=Math.round(vh*k);
+  fontsReady().then(function(){
+    var c;INST.forEach(function(i){RT[i.iid].outline.visible=false;});
+    try{c=shot(camera,w,h);}finally{runChecks();resize();}
+    if(ui.labels){var ctx=c.getContext('2d');ctx.save();ctx.scale(w/vw,h/vh);drawTags(ctx,camera,0,0,vw,vh);ctx.restore();}
+    return toBlob(c);
+  }).then(function(b){return saveFile(safeName(state.name)+'-snapshot.png',b,true);}).catch(function(){toast('Snapshot failed. Try again.');});
+}
 function exportCurrent(){fontsReady().then(function(){runChecks();var r=composeSheet();return toBlob(r.sheet);}).then(function(b){return saveFile(safeName(state.name)+'.png',b,true);}).catch(function(){toast('Export failed. Try again.');});}
 function exportSaved(c){fontsReady().then(function(){var s=JSON.parse(JSON.stringify(c.state));s.name=c.name;var r=withState(s,composeSheet);return toBlob(r.sheet);}).then(function(b){return saveFile(safeName(c.name)+'.png',b,true);}).catch(function(){toast('Export failed. Try again.');});}
 function exportZip(){
@@ -5010,7 +5023,7 @@ function bind(){
   document.querySelectorAll('#segShell button').forEach(function(b){b.onclick=function(){ui.shell=b.dataset.v;setSeg('segShell',ui.shell);applyShellMode();};});
   document.querySelectorAll('#segMode button').forEach(function(b){b.onclick=function(){ui.mode=b.dataset.v;setSeg('segMode',ui.mode);syncAll();};});
   [['togLabels','labels'],['togGrid','grid'],['togMagnet','magnet']].forEach(function(t){$('#'+t[0]).onclick=function(){ui[t[1]]=!ui[t[1]];this.setAttribute('aria-pressed',String(ui[t[1]]));if(t[1]==='grid')renderInspector();requestRender();};});
-  $('#btnUndo').onclick=undo;$('#btnRedo').onclick=redo;$('#btnExport').onclick=exportCurrent;$('#btnAuto').onclick=function(){runAuto(false);};
+  $('#btnUndo').onclick=undo;$('#btnRedo').onclick=redo;$('#btnExport').onclick=exportCurrent;$('#btnSnap').onclick=snapshot;$('#btnAuto').onclick=function(){runAuto(false);};
   $('#btnSave').onclick=function(){saveConfig(false);};
   $('#btnSaveNew').onclick=function(){if(($('#cfgName').value||'').trim()===state.name&&state.savedId)$('#cfgName').value=nextName();saveConfig(true);};
   $('#btnNew').onclick=function(){var id=state.shellId,dr=state.drive,cs=state.casters,scr=JSON.parse(JSON.stringify(state.screen));var wcol=state.wheelCol,bal=state.ballast;state=freshState(nextName());state.shellId=id;state.drive=dr;state.casters=cs;state.screen=scr;state.wheelCol=wcol;state.ballast=bal;placeDrive(true);selected=null;syncAll();commit();toast('Started an empty layout');};
