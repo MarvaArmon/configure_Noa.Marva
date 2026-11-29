@@ -2949,8 +2949,8 @@ var PARTS=[
   role:'Syringe pump for small volumes: pushes a drug from a syringe into the line at a set rate.',note:'Manufacturer data: 270 wide × 160 high × 145 deep, about 2.04 kg.'},
  {id:'wheelB',n:2,drive:'B',name:'Drive wheel',model:'ZLTECH ZLLG80ASM800 V2.0, 8 inch hub motor, 48 V 800 W',cat:'drive',size:[200,200,96],mass:8.5,cyl:2,ext:true,
   role:'The motor sits inside the wheel. The two wheels drive and steer the pole.',note:'Diameter 200 mm and 8.5 kg are manufacturer data. The 96 mm width is the wheel without the motor shaft.'},
- {id:'caster',n:2,drive:'BC',name:'Caster',model:'Tente Linea low height 5940UAP075P30-10 LH, twin wheel Ø75',cat:'drive',size:[121,78,121],mass:0.21,cyl:1,ext:true,
-  role:'A free-swivelling support wheel. Two of them keep the pole upright without a kickstand.',note:'Two 75 mm wheels, 15 mm wide each, total height 78 mm, 10 mm bolt-hole top. Load 90 kg each while rolling (180 kg standing). The block is the 121 mm swivel circle: the room the caster needs to turn freely.'},
+ {id:'caster',n:2,drive:'BC',name:'Caster',model:'Tente Linea low height 5940UAP075P30-10 LH, twin wheel Ø75',cat:'drive',size:[89,78,47],hitOff:[20.5,0,0],swing:69,mass:0.21,ext:true,
+  role:'A free-swivelling support wheel. Two of them keep the pole upright without a kickstand.',note:'Two 75 mm wheels, 15 mm wide each, total height 78 mm, 10 mm bolt-hole top. Load 90 kg each while rolling (180 kg standing). The block is the caster as drawn. The ring on the floor is its 138 mm swing circle: the room the wheel sweeps as it turns. Parts inside the ring are flagged, and auto-arrange keeps them out of it.'},
  {id:'zlac',n:2,drive:'B',name:'Motor driver',model:'ZLTECH ZLAC8030L, 48 V 30 A',cat:'drive',size:[149.6,30.8,111.9],mass:0.6,
   role:'Feeds battery current to one hub motor on the command of the low-level brain. One driver per wheel.',note:'Size from the ZLTECH listing: 149.6 × 111.9 × 30.8 mm. The weight is an estimate.'},
  {id:'batteryB',drive:'B',name:'Main battery',model:'LiTech LP13S2P5A40AL003, 48 V 8.4 Ah, 404 Wh',cat:'power',size:[309,65,80],mass:2.35,
@@ -3303,6 +3303,9 @@ function buildRuntime(){
     var bm=mat(CATS[p.cat].color,{roughness:0.7}),bg;
     if(p.cyl!==undefined){bg=new THREE.CylinderGeometry(p.size[(p.cyl+1)%3]/2,p.size[(p.cyl+1)%3]/2,p.size[p.cyl],40);if(p.cyl===0)bg.rotateZ(PI/2);else if(p.cyl===2)bg.rotateX(PI/2);}
     else bg=new THREE.BoxGeometry(p.size[0],p.size[1],p.size[2]);
+    if(p.hitOff)bg.translate(p.hitOff[0],p.hitOff[1],p.hitOff[2]);
+    var swRing=null;if(p.swing){swRing=new THREE.Mesh(new THREE.RingGeometry(p.swing-2.5,p.swing,96),new THREE.MeshBasicMaterial({color:lin('#1b1c1a'),transparent:true,opacity:0.35,side:THREE.DoubleSide,depthWrite:false}));
+      swRing.rotation.x=-PI/2;swRing.position.y=-p.size[1]/2+1.2;root.add(swRing);}
     var bmesh=new THREE.Mesh(bg,bm);bmesh.castShadow=true;bmesh.receiveShadow=true;block.add(bmesh);
     block.add(new THREE.LineSegments(new THREE.EdgesGeometry(bg,30),new THREE.LineBasicMaterial({color:0x10151c,transparent:true,opacity:0.7})));
     root.add(detail);root.add(block);
@@ -3311,7 +3314,7 @@ function buildRuntime(){
     outline.renderOrder=30;outline.visible=false;scene.add(outline);
     var tag=document.createElement('div');tag.className='tag';tag.textContent=inst.label;tag.style.display='none';$('#labels').appendChild(tag);
     scene.add(root);
-    RT[inst.iid]={inst:inst,root:root,detail:detail,block:block,outline:outline,tag:tag,min:[0,0,0],max:[0,0,0],cyl:-1,hit:false,out:false};
+    RT[inst.iid]={inst:inst,root:root,detail:detail,block:block,outline:outline,tag:tag,min:[0,0,0],max:[0,0,0],cyl:-1,hit:false,out:false,swing:false,swRing:swRing};
   });
 }
 var _m4=new THREE.Matrix4(),_q=new THREE.Quaternion(),_v=new THREE.Vector3();
@@ -3319,14 +3322,24 @@ function halfExtents(size,q){
   _q.set(q[0],q[1],q[2],q[3]);var e=_m4.makeRotationFromQuaternion(_q).elements,a=size[0]/2,b=size[1]/2,c=size[2]/2;
   return [Math.abs(e[0])*a+Math.abs(e[4])*b+Math.abs(e[8])*c,Math.abs(e[1])*a+Math.abs(e[5])*b+Math.abs(e[9])*c,Math.abs(e[2])*a+Math.abs(e[6])*b+Math.abs(e[10])*c];
 }
+/* where the hitbox centre sits from the part's origin (the caster's origin is its swivel axis, its box sits over the wheel) */
+var _ho=new THREE.Vector3();
+function hitOffset(p,q){if(!p.hitOff)return [0,0,0];_ho.set(p.hitOff[0],p.hitOff[1],p.hitOff[2]).applyQuaternion(_q.set(q[0],q[1],q[2],q[3]));return [_ho.x,_ho.y,_ho.z];}
+/* a caster's swing circle: a floor-level cylinder of radius part.swing around its swivel axis */
+function swingHit(c,r){var it=state.items[c.inst.iid],R=c.inst.part.swing-0.3;
+  if(r.max[1]<=c.min[1]+0.3||r.min[1]>=c.max[1]-0.3)return false;
+  if(r.cyl===1){var rr=(r.max[0]-r.min[0])/2,ex=(r.min[0]+r.max[0])/2-it.p[0],ez=(r.min[2]+r.max[2])/2-it.p[2];return ex*ex+ez*ez<(R+rr)*(R+rr);}
+  var du=Math.max(r.min[0]-it.p[0],0,it.p[0]-r.max[0]),dv=Math.max(r.min[2]-it.p[2],0,it.p[2]-r.max[2]);return du*du+dv*dv<R*R;}
+/* does box r reach into the swing circle of any placed caster other than iid? */
+function inSwing(r,iid){return INST.some(function(i){return i.part.swing&&i.iid!==iid&&state.items[i.iid].on&&swingHit(RT[i.iid],r);});}
 function syncItem(iid){
   var r=RT[iid],it=state.items[iid],p=r.inst.part;
   r.root.visible=it.on;
   r.root.position.set(it.p[0],it.p[1],it.p[2]);
   r.root.quaternion.set(it.q[0],it.q[1],it.q[2],it.q[3]);
   r.detail.visible=ui.mode==='detail';r.block.visible=ui.mode==='block';
-  var h=halfExtents(p.size,it.q);
-  for(var i=0;i<3;i++){r.min[i]=it.p[i]-h[i];r.max[i]=it.p[i]+h[i];}
+  var h=halfExtents(p.size,it.q),o=hitOffset(p,it.q);
+  for(var i=0;i<3;i++){r.min[i]=it.p[i]+o[i]-h[i];r.max[i]=it.p[i]+o[i]+h[i];}
   r.cyl=-1;
   if(p.cyl!==undefined){_v.set(p.cyl===0?1:0,p.cyl===1?1:0,p.cyl===2?1:0).applyQuaternion(_q.set(it.q[0],it.q[1],it.q[2],it.q[3]));var ax=[Math.abs(_v.x),Math.abs(_v.y),Math.abs(_v.z)];r.cyl=Math.max.apply(null,ax)>0.9995?ax.indexOf(Math.max.apply(null,ax)):-1;}
 }
@@ -3581,24 +3594,26 @@ function collide(a,b){var e=0.3;for(var i=0;i<3;i++)if(a.max[i]-e<=b.min[i]||b.m
   if(a.cyl===1&&b.cyl!==1)return cylBox(a,b);if(b.cyl===1&&a.cyl!==1)return cylBox(b,a);return true;}
 function runChecks(){
   var on=INST.filter(function(i){return state.items[i.iid].on;}),m=0,cx=0,cy=0,cz=0,wx=[],wz=[];
-  INST.forEach(function(i){RT[i.iid].hit=false;RT[i.iid].out=false;});
+  INST.forEach(function(i){RT[i.iid].hit=false;RT[i.iid].out=false;RT[i.iid].swing=false;});
   on.forEach(function(i){var it=state.items[i.iid],k=i.part.mass;m+=k;cx+=k*it.p[0];cy+=k*it.p[1];cz+=k*it.p[2];if(i.part.id==='wheel'||i.part.id==='wheelB'||i.part.id==='wheelC'){wx.push(it.p[0]);wz.push(it.p[2]);}});
   checks.placed=on.length;checks.mass=m;
   checks.axle=[wx.length?wx.reduce(function(a,b){return a+b;},0)/wx.length:0,wz.length?wz.reduce(function(a,b){return a+b;},0)/wz.length:0];
   checks.cog=m>0?[cx/m,cy/m,cz/m]:null;
   updateSupport();
-  checks.pairs=[];checks.outs=[];
+  checks.pairs=[];checks.outs=[];checks.swings=[];
   for(var a=0;a<on.length;a++){
     var ra=RT[on[a].iid];
-    for(var b=a+1;b<on.length;b++){var rb=RT[on[b].iid];if(collide(ra,rb)){ra.hit=rb.hit=true;checks.pairs.push([on[a].iid,on[b].iid]);}}
+    for(var b=a+1;b<on.length;b++){var rb=RT[on[b].iid];if(collide(ra,rb)){ra.hit=rb.hit=true;checks.pairs.push([on[a].iid,on[b].iid]);}
+      else if((on[a].part.swing&&swingHit(ra,rb))||(on[b].part.swing&&swingHit(rb,ra))){ra.swing=rb.swing=true;checks.swings.push([on[a].iid,on[b].iid]);}}
     if(!state.items[on[a].iid].ext&&shell.n){shellTest(ra);
       if(ra.sHit){ra.hit=true;checks.pairs.push([on[a].iid,null]);}
       else if(ra.sOut){ra.out=true;checks.outs.push(on[a].iid);}}
   }
   INST.forEach(function(i){
-    var r=RT[i.iid],it=state.items[i.iid],peer=!!peerSel[i.iid]&&selected!==i.iid,show=it.on&&(r.hit||r.out||selected===i.iid||peer);
+    var r=RT[i.iid],it=state.items[i.iid],peer=!!peerSel[i.iid]&&selected!==i.iid,show=it.on&&(r.hit||r.out||r.swing||selected===i.iid||peer);
     r.outline.visible=show;
-    if(show){r.outline.material.color.copy(lin(r.hit?theme.crit:r.out?theme.warn:peer?theme.peer:theme.accent));
+    if(r.swRing){r.swRing.material.color.copy(lin(r.swing?theme.warn:'#1b1c1a'));r.swRing.material.opacity=r.swing?0.9:0.35;}
+    if(show){r.outline.material.color.copy(lin(r.hit?theme.crit:(r.out||r.swing)?theme.warn:peer?theme.peer:theme.accent));
       r.outline.position.set((r.min[0]+r.max[0])/2,(r.min[1]+r.max[1])/2,(r.min[2]+r.max[2])/2);
       r.outline.scale.set(Math.max(r.max[0]-r.min[0],1),Math.max(r.max[1]-r.min[1],1),Math.max(r.max[2]-r.min[2],1));}
   });
@@ -3636,8 +3651,8 @@ function renderTray(){
 }
 function updateTray(){
   INST.forEach(function(i){var t=trayRows[i.iid],it=state.items[i.iid],r=RT[i.iid];t.row.style.display=avail(i)?'':'none';
-    t.row.className='row'+(it.on?' on':'')+(it.on&&r.hit?' bad':it.on&&r.out?' out':'')+(selected===i.iid?' sel':'')+(peerSel[i.iid]?' peer':'');
-    t.st.textContent=!it.on?'Tray':r.hit?'Collides':r.out?'Outside':'';});
+    t.row.className='row'+(it.on?' on':'')+(it.on&&r.hit?' bad':it.on&&(r.out||r.swing)?' out':'')+(selected===i.iid?' sel':'')+(peerSel[i.iid]?' peer':'');
+    t.st.textContent=!it.on?'Tray':r.hit?'Collides':r.out?'Outside':r.swing?(i.part.swing?'Swing blocked':'In caster swing'):'';});
   $('#trayCount').textContent=pad2(checks.placed)+' / '+availCount();
 }
 function renderInspector(){
@@ -3769,7 +3784,7 @@ function placeAtHome(iid){
   it.on=true;it.q=[0,0,0,1];it.why=null;
   var h=halfExtents(p.size,it.q),b=shell.box,x=shell.home[0],z=shell.home[1],r=RT[iid];
   var y0=Math.ceil((b.min.y+h[1])/5)*5,y1=b.max.y-h[1],found=false;
-  function free(){syncItem(iid);if(INST.some(function(o){return o.iid!==iid&&state.items[o.iid].on&&collide(r,RT[o.iid]);}))return false;
+  function free(){syncItem(iid);if(INST.some(function(o){return o.iid!==iid&&state.items[o.iid].on&&collide(r,RT[o.iid]);})||inSwing(r,iid))return false;
     if(it.ext||!shell.n)return true;shellTest(r);return !r.sHit&&!r.sOut;}
   if(!shell.n)found=floorSpot(iid,h,free);else for(var y=y0;y<=y1;y+=5){it.p=[x,y,z];if(free()){found=true;break;}}
   if(!found){it.p=[x,Math.round((b.min.y+b.max.y)/2),z];syncItem(iid);}
@@ -3812,9 +3827,9 @@ function moveDrag(e){
   var p=drag.start.slice();
   drag.free.forEach(function(a){p[a]=Math.round((drag.start[a]+d[a])/step)*step;});
   if(ui.magnet&&!e.altKey){
-    var h=halfExtents(INST_BY[drag.iid].part.size,it.q),planes=magnetPlanes();
+    var h=halfExtents(INST_BY[drag.iid].part.size,it.q),ho=hitOffset(INST_BY[drag.iid].part,it.q),planes=magnetPlanes();
     drag.free.forEach(function(a){
-      var mn=p[a]-h[a],mx=p[a]+h[a],best=7,u=(a+1)%3,v=(a+2)%3;
+      var mn=p[a]+ho[a]-h[a],mx=p[a]+ho[a]+h[a],best=7,u=(a+1)%3,v=(a+2)%3;
       function test(c){[c-mn,c-mx].forEach(function(dl){if(Math.abs(dl)<Math.abs(best))best=dl;});}
       planes[a].forEach(test);
       INST.forEach(function(o){if(o.iid===drag.iid||!state.items[o.iid].on)return;var q=RT[o.iid],gap=40;
@@ -4020,7 +4035,7 @@ function composeSheet(){
   var cells=[
     ['SKETCH',curShell().name+' · drive '+state.drive,3.2],['CONFIGURATION',state.name,3.4],['PARTS PLACED',checks.placed+' / '+availCount(),1.5],
     ['MASS PLACED',checks.mass.toFixed(2)+' kg',1.7],['CENTER OF GRAVITY',checks.cog?(Math.abs(dx)<0.5?'over the axle':fmt(Math.abs(dx),0)+' mm '+(dx*shell.front>0?'front':'rear')+' of axle')+', '+fmt(checks.cog[1],0)+' mm high':'no parts',4.2],
-    ['CHECKS',(checks.pairs.length?checks.pairs.length+' collision'+(checks.pairs.length>1?'s':''):'no collisions')+', '+(checks.outs.length?checks.outs.length+' outside shell':'all inside'),3.6],
+    ['CHECKS',(checks.pairs.length?checks.pairs.length+' collision'+(checks.pairs.length>1?'s':''):'no collisions')+', '+(checks.outs.length?checks.outs.length+' outside shell':'all inside')+(checks.swings&&checks.swings.length?', '+checks.swings.length+' in caster swing':''),3.6],
     ['DATE',new Date().toISOString().slice(0,10),1.7]];
   var tot=cells.reduce(function(a,x){return a+x[2];},0),cx=M;
   cells.forEach(function(cl,i){var cw=(W-2*M)*cl[2]/tot;
@@ -4110,8 +4125,7 @@ BUILD.caster=function(g,s){
     cyl(g,10,1.4,body,off,ay,e*22.6,'z',24);
   });
   cyl(g,4.5,46,MT.steel,off,ay,0,'z',12);
-  var ring=new THREE.Mesh(new THREE.RingGeometry(s[0]/2-2.5,s[0]/2,64),new THREE.MeshBasicMaterial({color:lin('#1b1c1a'),transparent:true,opacity:0.35,side:THREE.DoubleSide,depthWrite:false}));
-  ring.rotation.x=-PI/2;ring.position.y=fl+1.2;g.add(ring);
+  /* the swing circle ring is added for every view in buildRuntime (part.swing) */
 };
 BUILD.batteryB=function(g,s){
   rbox(g,s[0]-14,s[1],s[2],10,mat('#1e4f9c',{roughness:0.35}),-7,0,0);
@@ -4191,7 +4205,7 @@ function placeDrive(force){
 var CASTER_GAP=170;   /* mm from the drive axle to each caster, drive system C */
 function placeCasters(force){
   if(!shell.geo)return;
-  var I=state.items,b=shell.box,f=shell.front,W=driveWheels(),P=INST_BY['caster-1'].part,R=P.size[0]/2,y=P.size[1]/2;
+  var I=state.items,b=shell.box,f=shell.front,W=driveWheels(),P=INST_BY['caster-1'].part,R=P.swing,y=P.size[1]/2;
   var ax=(I[W[0]].p[0]+I[W[1]].p[0])/2,zw=(I[W[0]].p[2]+I[W[1]].p[2])/2,zc=(b.min.z+b.max.z)/2,rearE=f>0?b.min.x:b.max.x,frontE=f>0?b.max.x:b.min.x,rs=-f;
   var spread=Math.max(60,Math.round((b.max.z-b.min.z)/2-R));
   var near=state.drive==='C'&&state.casters==='inline';if(near)zc=zw;
@@ -4204,7 +4218,7 @@ function placeCasters(force){
     var x=s.x;if((x-ax)*s.d<R+20)x=ax+s.d*(R+20);
     for(var i=0;i<90;i++){c.p=[Math.round(x),y,Math.round(s.z)];syncItem(k);
       var ex=Math.max(Math.abs(c.p[0]-ax)-45,0),ez=Math.max(Math.abs(c.p[2]-zw)-28,0);   // keep clear of the docking collector under the axle
-      if(ex*ex+ez*ez>=R*R&&!W.some(function(w){return I[w].on&&collide(RT[k],RT[w]);}))break;x+=s.d*5;}
+      if(ex*ex+ez*ez>=R*R&&!W.some(function(w){return I[w].on&&(collide(RT[k],RT[w])||swingHit(RT[k],RT[w]));}))break;x+=s.d*5;}
     var over=(c.p[0]-(s.d>0?b.max.x:b.min.x))*s.d+R;
     if(near){c.why=(s.t==='front'?'Front':'Rear')+' caster: a free-swivelling wheel that keeps the pole from tipping. It stands '+Math.round(Math.abs(c.p[0]-ax))+' mm '+(s.t==='front'?'in front of':'behind')+' the wheel axle, as close as the 10° tip test allows with a 5 kg counterweight. Closer casters make a shorter base but tip sooner.';return;}
     c.why=(s.t==='front'?'Front':'Rear')+' caster: a free-swivelling wheel that keeps the pole from tipping, so no kickstand is needed. It stands as far to the '+s.t+' as the shell allows, with its '+Math.round(R)+' mm swivel circle clear of the drive wheels and the docking collector.'+(over>1?' The circle reaches '+Math.round(over)+' mm past the end of the shell.':'');
@@ -4459,7 +4473,7 @@ function placeBallastHome(){
   var it=state.items.ballast,I=state.items,W=driveWheels(),r=RT.ballast;
   var ax=(I[W[0]].p[0]+I[W[1]].p[0])/2,az=(I[W[0]].p[2]+I[W[1]].p[2])/2,h=halfExtents(INST_BY.ballast.part.size,[0,0,0,1]);
   it.on=true;it.q=[0,0,0,1];it.ext=false;it.lock=false;
-  function free(){syncItem('ballast');if(INST.some(function(o){return o.iid!=='ballast'&&I[o.iid].on&&collide(r,RT[o.iid]);}))return false;if(!shell.n)return true;shellTest(r);return !r.sHit&&!r.sOut;}
+  function free(){syncItem('ballast');if(INST.some(function(o){return o.iid!=='ballast'&&I[o.iid].on&&collide(r,RT[o.iid]);})||inSwing(r,'ballast'))return false;if(!shell.n)return true;shellTest(r);return !r.sHit&&!r.sOut;}
   var y0=shell.n?Math.ceil(shell.box.min.y+h[1]):h[1]+40,found=false;
   /* a plate off to the side shifts the center of gravity sideways, which costs about 4× more tip angle than the same height */
   var bestP=null,bestC=1e9;
@@ -4554,6 +4568,7 @@ function autoArrange(){
   function ok(iid,gap){
     syncItem(iid);var r=RT[iid],g=gap||0,t={min:[r.min[0]-g,r.min[1]-g,r.min[2]-g],max:[r.max[0]+g,r.max[1]+g,r.max[2]+g],cyl:-1};
     for(var k=0;k<INST.length;k++){var o=INST[k].iid;if(o!==iid&&I[o].on&&collide(t,RT[o]))return false;}
+    if(inSwing(t,iid))return false;
     if(I[iid].ext)return true;shellTest(r);return !r.sHit&&!r.sOut;
   }
   function put(iid,p,q,ext){var it=I[iid];it.on=true;it.p=p.map(r2);it.q=q;it.ext=!!ext;it.lock=false;it.why=WHY[INST_BY[iid].part.id];syncItem(iid);}
@@ -4598,7 +4613,7 @@ function autoArrange(){
   function okParts(iid,gap,skip){
     syncItem(iid);var r=RT[iid],g=gap||0,t={min:[r.min[0]-g,r.min[1]-g,r.min[2]-g],max:[r.max[0]+g,r.max[1]+g,r.max[2]+g],cyl:-1};
     for(var k=0;k<INST.length;k++){var o=INST[k].iid;if(o!==iid&&I[o].on&&(!skip||skip.indexOf(o)<0)&&collide(t,RT[o]))return false;}
-    return true;
+    return !inSwing(t,iid);
   }
   function cogOff(){var s=massNow();return s.m?Math.abs(s.x/s.m-tx)+Math.abs(s.z/s.m-az):0;}
 
