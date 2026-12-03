@@ -225,3 +225,53 @@ table.parts{width:100%;border-collapse:collapse;min-width:1100px;font-size:14px}
 .crop-h[data-c=sw]{bottom:-8px;left:-8px;cursor:nesw-resize}
 .crop-bar{display:flex;gap:10px;align-items:center;width:100%}
 .crop-tip{margin-inline-end:auto;color:var(--muted);font-size:13px}
+
+/* ---------- live sharing: status chip, sign-in, name ---------- */
+.sync-chip{margin-inline-start:8px;display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;border:var(--bw) solid var(--hair);background:transparent;font:500 12.5px/1 var(--f-m);color:var(--ink);cursor:pointer;white-space:nowrap}
+.sync-chip:hover{border-color:var(--ink)}
+.sync-chip i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.sync-chip.on i{background:var(--ok)}
+.sync-chip.off i{background:var(--warn)}
+.sync-chip.bad{color:var(--crit);border-color:var(--crit)}
+.sync-chip.bad i{background:var(--crit)}
+.sync-pop{position:fixed;z-index:60;background:var(--paper);border:var(--bw) solid var(--ink);border-radius:var(--r-s);padding:14px;display:flex;flex-direction:column;gap:8px;width:250px;box-shadow:0 14px 34px rgba(27,28,26,.18)}
+.sync-pop label,.sync-box label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.sync-pop input,.sync-box input{font:inherit;font-size:15px;color:var(--ink);padding:7px 10px;border:var(--bw) solid var(--hair);border-radius:10px;background:#fff}
+.sync-pop p{margin:0;font-size:12.5px;color:var(--muted)}
+.sync-modal{position:fixed;inset:0;z-index:120;background:rgba(27,28,26,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+.sync-modal[hidden]{display:none}
+.sync-box{background:var(--paper);border-radius:var(--r);padding:24px;width:min(380px,100%);display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.sync-box h3{margin:0}
+.sync-box p{margin:0;font-size:14px;color:var(--muted)}
+.sync-box .sync-msg{color:var(--crit);min-height:1em}
+.sync-row{display:flex;gap:8px;flex-wrap:wrap}
+
+/* ---------- boards: shared state, view toggle, submissions ---------- */
+.board-local.on{color:var(--ok)}
+.board-tools .btn[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.board-who{position:absolute;top:12px;inset-inline-start:16px;background:var(--ink);color:var(--paper);border-radius:999px;padding:6px 14px;font-size:12.5px;font-family:var(--f-m);pointer-events:none}
+.board-who[hidden]{display:none}
+.rcard[hidden]{display:none}
+.rc-img img:not([src]){display:block;width:100%;aspect-ratio:4/3;background:repeating-linear-gradient(45deg,var(--card) 0 10px,var(--paper) 10px 20px)}
+.sub-filter{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px}
+.sub-filter .lab{margin-inline-end:4px}
+.sub-filter .chip{display:inline-flex;align-items:center;border:var(--bw) solid var(--hair);border-radius:999px;background:transparent;font:inherit;font-size:13.5px;padding:0;overflow:hidden}
+.sub-filter button.chip{padding:5px 12px;cursor:pointer}
+.sub-filter .chip button{border:0;background:transparent;font:inherit;color:inherit;padding:5px 12px;cursor:pointer}
+.sub-filter .chip button.x{padding:5px 10px 5px 2px;color:var(--muted)}
+.sub-filter .chip small{font-family:var(--f-m);font-size:11px;opacity:.7}
+.sub-filter .chip:hover{border-color:var(--ink)}
+.sub-filter .chip.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.sub-filter .chip.on button.x{color:var(--paper)}
+.sub-filter .hint{color:var(--muted);font-size:13px}
+.rc-cap{display:grid;grid-template-columns:1fr auto;gap:4px;padding:6px;border-top:var(--bw) solid var(--hair);background:var(--paper);border-radius:0 0 var(--r-s) var(--r-s)}
+.rc-cap input{min-width:0;font:inherit;font-size:12.5px;color:var(--ink);padding:3px 6px;border:var(--bw) solid transparent;border-radius:6px;background:transparent}
+.rc-cap input:hover,.rc-cap input:focus{border-color:var(--hair);background:#fff;outline:none}
+.rc-cap .rc-sub{font-weight:500}
+.rc-cap .rc-date{font-family:var(--f-m);font-size:11.5px;color:var(--muted)}
+.rc-cap .rc-note{grid-column:1/-1;color:var(--muted)}
+.rt-tag{position:absolute;top:-22px;inset-inline-start:0;font-family:var(--f-m);font-size:11px;color:var(--muted);background:var(--paper);border:var(--bw) solid var(--hair);border-radius:999px;padding:1px 8px;white-space:nowrap}
+.rt-tag[hidden]{display:none}
+.rt-subsel{font:inherit;font-size:12px;border:var(--bw) solid var(--hair);border-radius:6px;background:#fff;padding:1px 4px;max-width:140px}
+.rcard:has(.rc-cap) .rc-img{border-radius:calc(var(--r-s) - 2px) calc(var(--r-s) - 2px) 0 0}
+.rcard.editing .rt-tag{display:none}

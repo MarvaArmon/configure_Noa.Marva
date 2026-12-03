@@ -7,17 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@300;400;500;700&display=swap" rel="stylesheet">
-<script>
-/* Live sharing through Firebase (setup steps: SYNC-SETUP.md next to this file).
-   The key is not kept in the repo: the Pages workflow puts the FIREBASE_API_KEY secret in place of the placeholder,
-   and on this computer sync-key.local.js (ignored by git) sets it. Without a key the studio stays local, as before. */
-window.IVPOLE_SYNC={
-  email:'studio@ivpole.app',   // the one shared sign-in account; the page only asks for its password
-  firebase:{apiKey:'__FIREBASE_API_KEY__',authDomain:'iv-workspace-c86ae.firebaseapp.com',
-    databaseURL:'https://iv-workspace-c86ae-default-rtdb.europe-west1.firebasedatabase.app',projectId:'iv-workspace-c86ae',appId:'1:6913359693:web:9d081492b7ca87f4330104'}
-};
-if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))document.write('<script src="sync-key.local.js"><\/script>');
-</script>
+<!-- live sharing: one Firebase config for the whole site -->
+<script src="../assets/sync-config.js"></script>
 <style>
 :root{
   /* layout: three columns on a sage ground. sketches + parts | view tabs over one outlined viewport | status dials, selected part, saved layouts. Monochrome line art; red and amber only for faults. */
@@ -116,6 +107,9 @@ input:disabled,select:disabled{opacity:.4}
 .viewport canvas{display:block;width:100%;height:100%;touch-action:none}
 .labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .tag{position:absolute;transform:translate(-50%,-140%);white-space:nowrap;font-family:var(--f-m);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;background:var(--ink);color:var(--paper);border-radius:999px;padding:2px 9px}
+.whochip{position:absolute;left:18px;top:16px;background:var(--peer);color:var(--paper);border-radius:999px;padding:6px 14px;font-family:var(--f-m);font-size:11px;letter-spacing:.06em;pointer-events:none}
+.whochip[hidden]{display:none}
+.authname{font:inherit;padding:8px 12px;border:var(--bw) solid var(--ink);border-radius:999px;background:var(--paper)}
 .tag.sel{background:var(--paper);color:var(--ink);border:var(--bw) solid var(--ink)}
 .axes{position:absolute;left:22px;top:18px;font-family:var(--f-m);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);pointer-events:none}
 .hint{position:absolute;left:22px;bottom:18px;font-family:var(--f-m);font-size:10.5px;letter-spacing:.04em;color:var(--muted);max-width:calc(100% - 330px);pointer-events:none;line-height:1.6}
@@ -290,6 +284,7 @@ input:disabled,select:disabled{opacity:.4}
       </nav>
       <div class="actions">
         <button type="button" class="pillbtn live" id="btnLive" hidden><i></i><span>Local</span></button>
+        <button type="button" class="pillbtn" id="togOwnView" aria-pressed="false" hidden title="On: orbiting and view settings stay on this screen, and moves by the others do not change it. Off: everyone sees the same view.">My own view</button>
         <button type="button" class="pillbtn" id="btnUndo" title="Undo (Ctrl+Z)">Undo</button>
         <button type="button" class="pillbtn" id="btnRedo" title="Redo (Ctrl+Shift+Z)">Redo</button>
         <button type="button" class="pillbtn solid" id="btnAuto" title="Place every part by the layout rules">Auto-arrange</button>
@@ -316,6 +311,7 @@ input:disabled,select:disabled{opacity:.4}
       <div class="axes">X length · Y height · Z width · mm</div>
       <div class="hint"><b>Drag</b> a part to move it · <b>Shift-drag</b> up and down · <b>R</b> rotate · <b>Del</b> back to tray<br>Drag empty space to orbit · right-drag to pan · scroll to zoom</div>
       <div class="chip" id="chipName"></div>
+      <div class="whochip" id="viewWho" hidden></div>
     </div>
   </main>
 
@@ -375,6 +371,7 @@ input:disabled,select:disabled{opacity:.4}
 <div class="modal" id="authModal"><div class="box auth">
   <div class="top"><b>Shared studio</b></div>
   <p class="fine" style="margin:0">Sign in to edit the layout live with your teammate. This computer stays signed in for 30 days.</p>
+  <input type="text" id="authName" maxlength="30" placeholder="Your name (the others see it)" aria-label="Your name" class="authname">
   <form id="authForm"><input type="password" id="authPw" autocomplete="current-password" placeholder="Password" aria-label="Password"><button type="submit" class="pillbtn solid" id="authGo">Sign in</button></form>
   <p class="fine" id="authMsg" style="margin:0"></p>
   <div class="btnrow" style="margin:0"><button type="button" class="pillbtn small" id="authLocal">Work locally</button></div>
@@ -3001,7 +2998,7 @@ function normalizeState(s){
   return out;
 }
 var state=freshState();
-var selected=null,hovered=null,peerSel={};   // peerSel: parts the other person has selected right now
+var selected=null,hovered=null,peerSel={},peerDrag={};   // peerSel: parts the other person has selected right now
 var ui={view:'iso',shell:'glass',mode:'detail',labels:false,grid:true,magnet:true,person:false,personH:170,rotStep:90};
 
 /* ============ three.js scene ============ */
@@ -3611,10 +3608,10 @@ function runChecks(){
       else if(ra.sOut){ra.out=true;checks.outs.push(on[a].iid);}}
   }
   INST.forEach(function(i){
-    var r=RT[i.iid],it=state.items[i.iid],peer=!!peerSel[i.iid]&&selected!==i.iid,show=it.on&&(r.hit||r.out||r.swing||selected===i.iid||peer);
+    var r=RT[i.iid],it=state.items[i.iid],peer=!!peerSel[i.iid]&&selected!==i.iid,pd=peerDrag[i.iid],show=it.on&&(r.hit||r.out||r.swing||selected===i.iid||peer||!!pd);
     r.outline.visible=show;
     if(r.swRing){r.swRing.material.color.copy(lin(r.swing?theme.warn:'#1b1c1a'));r.swRing.material.opacity=r.swing?0.9:0.35;}
-    if(show){r.outline.material.color.copy(lin(r.hit?theme.crit:(r.out||r.swing)?theme.warn:peer?theme.peer:theme.accent));
+    if(show){r.outline.material.color.copy(lin(r.hit?theme.crit:pd?pd.color:(r.out||r.swing)?theme.warn:peer?theme.peer:theme.accent));
       r.outline.position.set((r.min[0]+r.max[0])/2,(r.min[1]+r.max[1])/2,(r.min[2]+r.max[2])/2);
       r.outline.scale.set(Math.max(r.max[0]-r.min[0],1),Math.max(r.max[1]-r.min[1],1),Math.max(r.max[2]-r.min[2],1));}
   });
@@ -3793,7 +3790,7 @@ function placeAtHome(iid){
 function placeDefault(iid){if(iid==='screen'&&shell.n)placeScreenHome();else if(iid==='ballast')placeBallastHome();else placeAtHome(iid);selected=iid;commit();}
 function removeItem(iid){state.items[iid].on=false;state.items[iid].lock=false;if(selected===iid)selected=null;syncItem(iid);commit();}
 function rotateSel(axis,dir){
-  if(!selected)return;var it=state.items[selected];if(!it.on||it.lock)return;
+  if(!selected)return;var it=state.items[selected];if(!it.on||it.lock||peerDrag[selected])return;
   var qa=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(axis===0?1:0,axis===1?1:0,axis===2?1:0),(dir<0?-1:1)*ui.rotStep*PI/180);
   var q=qa.multiply(new THREE.Quaternion(it.q[0],it.q[1],it.q[2],it.q[3])).normalize();
   it.q=[q.x,q.y,q.z,q.w].map(function(n){return Math.round(n*1e6)/1e6;});it.why=null;
@@ -3815,6 +3812,7 @@ function dominant(v){var a=[Math.abs(v.x),Math.abs(v.y),Math.abs(v.z)];return a.
 function axisVec(i){return new THREE.Vector3(i===0?1:0,i===1?1:0,i===2?1:0);}
 var drag=null,trayPending=null,downAt=null;
 function startDrag(iid,e,point){
+  sendDragLock(iid);
   var dir=camera.getWorldDirection(new THREE.Vector3()),free;
   var n=dominant(dir);
   if(e.shiftKey){n=Math.abs(dir.x)>Math.abs(dir.z)?0:2;free=[1];}
@@ -3845,7 +3843,8 @@ canvas.addEventListener('pointerdown',function(e){
   downAt={x:e.clientX,y:e.clientY,hit:null};
   var p=pick(e);
   if(p){downAt.hit=p.iid;e.stopImmediatePropagation();e.preventDefault();if(selected!==p.iid)select(p.iid);
-    if(!state.items[p.iid].lock)startDrag(p.iid,e,p.point);else toast('This part is locked. Unlock it in the panel on the right to move it.');}
+    if(peerDrag[p.iid])toast(peerName(peerDrag[p.iid])+' is moving this part right now.');
+    else if(!state.items[p.iid].lock)startDrag(p.iid,e,p.point);else toast('This part is locked. Unlock it in the panel on the right to move it.');}
 },true);
 window.addEventListener('pointermove',function(e){
   if(drag){moveDrag(e);return;}
@@ -3859,7 +3858,7 @@ window.addEventListener('pointermove',function(e){
         var n=dominant(camera.getWorldDirection(new THREE.Vector3())),pl=new THREE.Plane().setFromNormalAndCoplanarPoint(axisVec(n),c),h=ray.ray.intersectPlane(pl,new THREE.Vector3());
         if(h){if(!it.on){it.on=true;it.q=[0,0,0,1];}it.lock=false;it.p=[Math.round(h.x),Math.round(h.y),Math.round(h.z)];syncItem(iid);selected=iid;
           g.style.display='none';trayPending=null;
-          drag={iid:iid,plane:pl,grab:h.clone(),start:it.p.slice(),free:[0,1,2].filter(function(i){return i!==n;}),moved:true,before:null};
+          sendDragLock(iid);drag={iid:iid,plane:pl,grab:h.clone(),start:it.p.slice(),free:[0,1,2].filter(function(i){return i!==n;}),moved:true,before:null};
           controls.enabled=false;runChecks();refreshUI();}
       }}
     return;
@@ -3867,7 +3866,7 @@ window.addEventListener('pointermove',function(e){
   if(e.target===canvas&&e.buttons===0){var p=pick(e),hv=p?p.iid:null;if(hv!==hovered){hovered=hv;canvas.style.cursor=hv?(state.items[hv].lock?'pointer':'grab'):'default';requestRender();}}
 });
 window.addEventListener('pointerup',function(e){
-  if(drag){var changed=drag.moved,did=drag.iid;drag=null;controls.enabled=true;canvas.style.cursor='grab';if(changed){state.items[did].why=null;commit();}return;}
+  if(drag){var changed=drag.moved,did=drag.iid;drag=null;sendDragLock(null);controls.enabled=true;canvas.style.cursor='grab';if(changed){state.items[did].why=null;commit();}return;}
   if(trayPending){var tp=trayPending;trayPending=null;$('#ghost').style.display='none';if(!tp.active)trayClick(tp.iid);return;}
   if(downAt&&!downAt.hit&&e.target===canvas&&Math.hypot(e.clientX-downAt.x,e.clientY-downAt.y)<4&&selected)select(null);
   downAt=null;
@@ -3902,12 +3901,13 @@ function requestRender(){needsRender=true;}
 function updateTags(){
   var w=vp.clientWidth,h=vp.clientHeight;
   INST.forEach(function(i){
-    var r=RT[i.iid],it=state.items[i.iid],show=it.on&&(ui.labels||hovered===i.iid||selected===i.iid);
+    var r=RT[i.iid],it=state.items[i.iid],show=it.on&&(ui.labels||hovered===i.iid||selected===i.iid||!!peerDrag[i.iid]);
     if(!show){if(r.tag.style.display!=='none')r.tag.style.display='none';return;}
     _v.set(it.p[0],r.max[1],it.p[2]).project(camera);
     if(_v.z>1||_v.z<-1){r.tag.style.display='none';return;}
     r.tag.style.display='block';r.tag.style.left=((_v.x+1)/2*w).toFixed(1)+'px';r.tag.style.top=((1-_v.y)/2*h).toFixed(1)+'px';
     r.tag.className='tag'+(selected===i.iid?' sel':'');
+    var pd=peerDrag[i.iid],tx=pd?i.label+' · '+peerName(pd):i.label;if(r.tag.textContent!==tx)r.tag.textContent=tx;r.tag.style.background=pd?pd.color:'';r.tag.style.color=pd?'#fff':'';
   });
 }
 function loop(){requestAnimationFrame(loop);if(!needsRender)return;needsRender=false;facePerson(camera);renderer.render(scene,camera);updateTags();}
@@ -4772,7 +4772,7 @@ function autoArrange(){
    Kept per person: the camera, the view and display toggles, the selection (the other side sees it only as a blue outline) and undo.
    Each part and each setting is its own record, so two edits at once both stick; the same part at the same moment goes to the later one.
    Off while window.IVPOLE_SYNC has no Firebase config: then the studio stays local, as before. */
-var SYNC=window.IVPOLE_SYNC||{},FBV='https://www.gstatic.com/firebasejs/10.14.1/';
+var SYNC=window.IVPOLE_SYNC||{},FBV=SYNC.sdk||'https://www.gstatic.com/firebasejs/10.14.1/';
 var live={cfg:!!(SYNC.firebase&&SYNC.firebase.apiKey&&!/^__/.test(SYNC.firebase.apiKey)&&SYNC.firebase.databaseURL),on:false,state:'local',root:null,last:{},histPatch:{},timer:null,
   shells:{},shellsReady:false,fetching:{},pres:null,sentSel:null,connected:false,peers:0};
 var AUTH_DAYS=30,LS_TRY='ivpole.web.authtry.v1',SS_LOCAL='ivpole.web.local.v1';
@@ -4936,6 +4936,7 @@ function listenSaved(){
 /* ---------- who else is here ---------- */
 function sendPresence(){if(!live.pres||!live.connected)return;var s=selected||'';if(s!==live.sentSel){live.sentSel=s;live.pres.update({sel:s}).catch(function(){});}}
 function renderLive(){
+  $('#togOwnView').hidden=live.state!=='live';
   var b=$('#btnLive');b.hidden=!live.cfg;if(!live.cfg)return;
   var c='',t='Local · sign in';
   if(live.state==='live'){c=live.connected?'on':'off';t=!live.connected?'Offline · syncs later':live.peers?'Live · '+live.peers+' other'+(live.peers>1?'s':'')+' here':'Live · only you';}
@@ -4951,20 +4952,90 @@ function connectLive(){
   live.root.child('work').on('value',function(s){if(live.state==='connecting'){live.state='live';renderLive();}applyWork(s.val());},denied);
   db.ref('.info/connected').on('value',function(s){
     live.connected=!!s.val();
-    if(live.connected){live.pres.onDisconnect().remove();live.sentSel=selected||'';live.pres.set({sel:live.sentSel,t:firebase.database.ServerValue.TIMESTAMP}).catch(syncFail);}
+    if(live.connected){live.pres.onDisconnect().remove();live.sentSel=selected||'';live.pres.set({sel:live.sentSel,name:myName(),color:myColor(),drag:drag?drag.iid:null,t:firebase.database.ServerValue.TIMESTAMP}).catch(syncFail);}
     renderLive();
   });
   live.root.child('presence').on('value',function(s){
-    var v=s.val()||{};peerSel={};live.peers=0;
-    Object.keys(v).forEach(function(k){if(k===tabId)return;live.peers++;var p=v[k]&&v[k].sel;if(p&&INST_BY[p])peerSel[p]=true;});
+    var v=s.val()||{};peerSel={};peerDrag={};live.peers=0;
+    Object.keys(v).forEach(function(k){if(k===tabId)return;live.peers++;var p=v[k]&&v[k].sel;if(p&&INST_BY[p])peerSel[p]=true;
+      var d=v[k]&&v[k].drag;if(d&&INST_BY[d])peerDrag[d]={name:v[k].name||'',color:v[k].color||theme.peer};});
     runChecks();updateTray();requestRender();renderLive();
   },denied);
-  listenSaved();useRemote(savedCol());
+  listenSaved();useRemote(savedCol());listenView();
 }
+
+/* ---------- who is who: a name and a colour per computer, shared with the site pages ---------- */
+var LS_NAME='iv-workspace-name',LS_COLOR='iv-workspace-color',PEER_COLORS=['#2f5fae','#a3478f','#2f8a7a','#b8612a','#6a55b5','#3f7d2f'];
+function myName(){try{return (localStorage.getItem(LS_NAME)||'').trim();}catch(e){return '';}}
+function setMyName(n){try{localStorage.setItem(LS_NAME,String(n||'').trim().slice(0,30));}catch(e){}if(live.pres&&live.connected)live.pres.update({name:myName()}).catch(function(){});}
+function myColor(){var c=null;try{c=localStorage.getItem(LS_COLOR);if(!c){c=PEER_COLORS[Math.floor(Math.random()*PEER_COLORS.length)];localStorage.setItem(LS_COLOR,c);}}catch(e){c=PEER_COLORS[0];}return c;}
+function peerName(p){return (p&&p.name)||'Someone';}
+window.addEventListener('storage',function(e){if(e.key===LS_NAME&&live.pres&&live.connected)live.pres.update({name:myName()}).catch(function(){});});
+/* a part this tab is dragging is locked for the others until it is let go (or this tab disconnects: presence is removed then) */
+function sendDragLock(iid){if(live.pres&&live.connected)live.pres.update({drag:iid||null}).catch(function(){});}
+
+/* ---------- shared view: camera and display settings ----------
+   Shared by default, so everyone looks at the same thing. "My own view" detaches this tab: it neither sends nor takes the view.
+   Sent at most ten times a second. While this tab orbits, and for 1.5 s after, views from others wait, so nobody fights over the camera. */
+var VIEW_UI=['view','shell','mode','labels','grid','magnet','person','personH','rotStep'];
+var vs={own:false,ready:false,last:'',remote:null,orbiting:false,orbitAt:0,timer:null,whoT:null};
+try{vs.own=sessionStorage.getItem('ivpole.web.ownview.v1')==='1';}catch(e){}
+function r1(a){return a.map(function(n){return Math.round(n*10)/10;});}
+function viewNow(){var u={};VIEW_UI.forEach(function(k){u[k]=ui[k];});
+  return {ui:u,cam:{type:camera===persp?'persp':'ortho',pos:r1(camera.position.toArray()),target:r1(controls.target.toArray()),zoom:Math.round(camera.zoom*1000)/1000,up:r1(camera.up.toArray()),oh:Math.round(orthoH)}};}
+function sendViewTick(){
+  if(!live.on||!vs.ready||vs.own||!live.root)return;
+  var v=viewNow(),j=JSON.stringify(v);if(j===vs.last)return;vs.last=j;
+  v.by=tabId;v.name=myName();v.t=Date.now();
+  live.root.child('view').set(v).catch(syncFail);
+}
+function takeView(){
+  clearTimeout(vs.timer);var v=vs.remote;if(!v||vs.own||v.by===tabId)return;
+  var wait=vs.orbiting?1500:1500-(Date.now()-vs.orbitAt);
+  if(wait>0){vs.timer=setTimeout(takeView,wait);return;}
+  applySharedView(v);
+}
+function applySharedView(v){
+  var u=v.ui||{},c=v.cam,personCh=false;
+  if(u.shell&&u.shell!==ui.shell){ui.shell=u.shell;setSeg('segShell',ui.shell);applyShellMode();}
+  if(u.mode&&u.mode!==ui.mode){ui.mode=u.mode;setSeg('segMode',ui.mode);syncAll();}
+  [['labels','togLabels'],['grid','togGrid'],['magnet','togMagnet']].forEach(function(t){
+    if(typeof u[t[0]]==='boolean'&&u[t[0]]!==ui[t[0]]){ui[t[0]]=u[t[0]];$('#'+t[1]).setAttribute('aria-pressed',String(ui[t[0]]));if(t[0]==='grid')renderInspector();}});
+  if([90,45,30,15,5,1].indexOf(u.rotStep)>=0&&u.rotStep!==ui.rotStep){ui.rotStep=u.rotStep;saveUiPrefs();renderInspector();}
+  if(typeof u.personH==='number'&&u.personH!==ui.personH){ui.personH=Math.round(num(u.personH,170,100,220));personCh=true;}
+  if(typeof u.person==='boolean'&&(u.person!==ui.person||personCh))setPerson(u.person,true);
+  if(u.view&&u.view!==ui.view){ui.view=u.view;setSeg('segView',ui.view);}
+  if(c&&c.pos&&c.target){
+    var cam=c.type==='ortho'?ortho:persp;if(cam!==camera){camera=cam;controls.object=camera;}
+    if(c.oh)orthoH=c.oh;camera.up.fromArray(c.up||[0,1,0]);camera.position.fromArray(c.pos);controls.target.fromArray(c.target);camera.zoom=c.zoom||1;
+    resize();controls.update();
+  }
+  requestRender();vs.last=JSON.stringify(viewNow());
+}
+function showWho(v){var w=$('#viewWho');if(!v||v.by===tabId||vs.own){w.hidden=true;return;}
+  w.textContent=peerName(v)+' is moving the view';w.hidden=false;clearTimeout(vs.whoT);vs.whoT=setTimeout(function(){w.hidden=true;},2000);}
+/* turning "My own view" off snaps back to the shared view */
+function setOwnView(on){
+  vs.own=!!on;try{if(on)sessionStorage.setItem('ivpole.web.ownview.v1','1');else sessionStorage.removeItem('ivpole.web.ownview.v1');}catch(e){}
+  $('#togOwnView').setAttribute('aria-pressed',String(vs.own));
+  if(vs.own){$('#viewWho').hidden=true;return;}
+  vs.orbitAt=0;if(vs.remote&&vs.remote.by!==tabId)applySharedView(vs.remote);else vs.last='';
+}
+function listenView(){
+  live.root.child('view').on('value',function(s){
+    var v=s.val();vs.ready=true;
+    if(!v){vs.last='';return;}   // nothing shared yet: this tab's view becomes the shared one on the next tick
+    vs.remote=v;if(v.by===tabId)return;
+    showWho(v);takeView();
+  },denied);
+}
+controls.addEventListener('start',function(){vs.orbiting=true;});
+controls.addEventListener('end',function(){vs.orbiting=false;vs.orbitAt=Date.now();});
+setInterval(sendViewTick,100);
 
 /* ---------- sign-in: one shared account, the page asks only for its password ---------- */
 function authMsg(t){$('#authMsg').textContent=t;}
-function openAuth(){authMsg('');$('#authModal').classList.add('show');setTimeout(function(){$('#authPw').focus();},30);}
+function openAuth(){authMsg('');$('#authName').value=myName();$('#authModal').classList.add('show');setTimeout(function(){$('#authPw').focus();},30);}
 function tries(){try{return JSON.parse(localStorage.getItem(LS_TRY)||'{}')||{};}catch(e){return {};}}
 /* Firebase itself blocks repeated wrong passwords on its servers; this only adds a growing wait on this computer */
 function signIn(pw){
@@ -4975,18 +5046,23 @@ function signIn(pw){
     try{localStorage.removeItem(LS_TRY);sessionStorage.removeItem(SS_LOCAL);}catch(e){}
     $('#authModal').classList.remove('show');$('#authPw').value='';
   },function(e){
-    var n=(t.n||0)+1,wait=n>=3?Math.min(300,5*Math.pow(2,n-3)):0,code=e&&e.code;
+    var code=String((e&&e.code)||''),wrong=/wrong-password|invalid-credential|invalid-login-credentials|invalid-password/.test(code);
+    if(code==='auth/too-many-requests'){authMsg('Too many tries. Sign-in is paused for a while, try again later.');return;}
+    if(code==='auth/network-request-failed'){authMsg('No connection. Check the internet and try again.');return;}
+    if(/referer|blocked/i.test(code+' '+((e&&e.message)||''))){authMsg('The Firebase key does not allow '+location.origin+'. Add it to the website restrictions of the key in Google Cloud, or sign in on the published site.');return;}
+    if(!wrong){authMsg('Sign-in failed ('+(code||'unknown error')+').');return;}
+    var n=(t.n||0)+1,wait=n>=3?Math.min(300,5*Math.pow(2,n-3)):0;
     try{localStorage.setItem(LS_TRY,JSON.stringify({n:n,until:wait?now+wait*1000:0}));}catch(x){}
-    authMsg(code==='auth/too-many-requests'?'Too many tries. Sign-in is paused for a while, try again later.':
-      code==='auth/network-request-failed'?'No connection. Check the internet and try again.':'Wrong password.'+(wait?' Wait '+wait+' s before the next try.':''));
+    authMsg('Wrong password.'+(wait?' Wait '+wait+' s before the next try.':''));
   }).then(function(){$('#authGo').disabled=false;});
 }
 /* when this computer last typed the password (the token's auth_time), so the 30 days count from there */
 function signedInAt(u){return u.getIdTokenResult().then(function(r){return Date.parse(r.authTime)||0;},function(){return Date.parse(u.metadata.lastSignInTime)||0;});}
 function loadScript(src){return new Promise(function(res,rej){var s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s);});}
 function initLive(){
+  $('#togOwnView').onclick=function(){setOwnView(!vs.own);};$('#togOwnView').setAttribute('aria-pressed',String(vs.own));
   renderLive();if(!live.cfg)return;
-  $('#authForm').addEventListener('submit',function(e){e.preventDefault();var pw=$('#authPw').value;if(pw)signIn(pw);});
+  $('#authForm').addEventListener('submit',function(e){e.preventDefault();setMyName($('#authName').value);var pw=$('#authPw').value;if(pw)signIn(pw);});
   $('#authLocal').onclick=function(){try{sessionStorage.setItem(SS_LOCAL,'1');}catch(e){}$('#authModal').classList.remove('show');remote.tried=true;storageNote();};
   $('#btnLive').onclick=function(){
     var b=this;if(live.state!=='live'&&live.state!=='connecting'){openAuth();return;}
@@ -4998,7 +5074,7 @@ function initLive(){
     firebase.auth().onAuthStateChanged(function(u){
       if(!u){if(live.root){location.reload();return;}
         live.state='local';renderLive();remote.tried=true;storageNote();
-        var skip=false;try{skip=!!sessionStorage.getItem(SS_LOCAL);}catch(e){}if(!skip)openAuth();return;}
+        var skip=false;try{skip=!!sessionStorage.getItem(SS_LOCAL);}catch(e){}if(!skip&&window.self===window.top)openAuth();return;}
       signedInAt(u).then(function(at){
         if(Date.now()-at>AUTH_DAYS*864e5){toast('Signed out after 30 days. Sign in again to share live.');firebase.auth().signOut();return;}
         if(!live.root)connectLive();

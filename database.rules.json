@@ -1,0 +1,25 @@
+{
+  "rules": {
+    "studio": {
+      ".read": "auth != null && auth.uid === 'PASTE_THE_UID_HERE'",
+      ".write": "auth != null && auth.uid === 'PASTE_THE_UID_HERE'"
+    },
+    "boards": {
+      ".read": "auth != null && auth.uid === 'PASTE_THE_UID_HERE'",
+      ".write": "auth != null && auth.uid === 'PASTE_THE_UID_HERE'",
+      "$board": {
+        "images": {
+          "$id": {
+            "img": { ".validate": "newData.isString() && newData.val().length < 1500000" },
+            "orig": { ".validate": "newData.isString() && newData.val().length < 1500000" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    },
+    "presence": {
+      ".read": "auth != null && auth.uid === 'PASTE_THE_UID_HERE'",
+      ".write": "auth != null && auth.uid === 'PASTE_THE_UID_HERE'"
+    }
+  }
+}

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>הגשות וסקיצות · IV-WORKSPACE</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Heebo:wght@300;400;500;700&family=Space+Grotesk:wght@300;400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<script src="data/private.js"></script>
+<script src="assets/site.js"></script>
+<script src="assets/sync-config.js"></script>
+<script src="assets/sync.js"></script>
+<script src="assets/board.js"></script>
+</head>
+<body data-page="submissions">
+<header id="topbar"></header>
+
+<main class="page board-page">
+  <div class="page-head">
+    <div>
+      <div class="lab">לוח משותף · הגשות</div>
+      <h1>הגשות וסקיצות</h1>
+      <p>תמונות של הגשות וסקיצות. לכל תמונה בוחרים או כותבים לאיזו הגשה היא שייכת, תאריך והערה, ומסננים לפי הגשה מהשורה שמעל הלוח.</p>
+    </div>
+  </div>
+
+  <div id="board"></div>
+</main>
+
+<script>
+IVBoard.mount(document.getElementById('board'), { id: 'submissions', idb: 'iv-workspace-submissions', exportKind: 'iv-workspace-submissions', title: 'הגשות', submissions: true });
+</script>
+</body>
+</html>
