@@ -64,6 +64,7 @@
         '<span class="board-local" data-r="where">נשמר רק בדפדפן הזה</span>' +
         '<button class="btn" data-r="export" type="button">שמירה כקובץ</button>' +
         '<button class="btn" data-r="import" type="button">העלאת קובץ</button>' +
+        '<button class="btn" data-r="safety" type="button" title="עותק של מה שהיה בדפדפן הזה לפני השיתוף ושל כל כרטיס שנמחק, לשחזור">עותק ביטחון</button>' +
         '<input data-r="importFile" type="file" accept="image/*,.png,.jpg,.jpeg,.gif,.webp,.bmp,.svg,.avif,.ico,application/json,.json" multiple hidden>' +
       '</div>' +
       (o.submissions ? '<div class="sub-filter" data-r="filter"></div><datalist id="subs-' + o.id + '" data-r="subList"></datalist>' : '') +
@@ -125,8 +126,55 @@
     /* פריט חדש או תמונה חדשה: קודם התמונה, אחר כך הרשומה, כך שמי שרואה את הרשומה מוצא גם את התמונה */
     function upload(it) {
       if (!R) return Promise.resolve();
-      var img = it.type === 'img' ? R.images.child(it.id).set(it.orig ? { img: it.img, orig: it.orig } : { img: it.img }) : Promise.resolve();
-      return img.then(function () { return R.items.child(it.id).set(shared(it)); }).then(function () { synced(it); }, fail);
+      if (it.type !== 'img') return R.items.child(it.id).set(shared(it)).then(function () { synced(it); }, fail);
+      /* an image the database refuses (too big) stays in this browser only and is tried again next time; it does not turn sharing off */
+      return sendImage(it).then(function () {
+        return R.items.child(it.id).set(shared(it)).then(function () { synced(it); }, fail);
+      }, function (e) { if (window.console) console.warn('Board: image ' + it.id + ' not shared', e); });
+    }
+    /* the database rules accept image strings under 1.5 MB: the shared copy of a bigger image is scaled down (the copy here stays as it is) */
+    var IMG_LIMIT = 1400000;
+    function fitImg(url) {
+      if (!url || url.length < IMG_LIMIT) return Promise.resolve(url);
+      return new Promise(function (res) {
+        var im = new Image();
+        im.onload = function () {
+          var k = Math.sqrt(IMG_LIMIT / url.length) * 0.85, c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+          c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+          var out = c.toDataURL('image/webp', 0.8);
+          res(out.length < url.length ? out : url);
+        };
+        im.onerror = function () { res(url); };
+        im.src = url;
+      }).then(function (out) { return out === url || out.length < IMG_LIMIT ? out : fitImg(out); });
+    }
+    function sendImage(it) {
+      return Promise.all([fitImg(it.img), fitImg(it.orig)]).then(function (f) {
+        if (!R) return;
+        return R.images.child(it.id).set(f[1] ? { img: f[0], orig: f[1] } : { img: f[0] });
+      });
+    }
+
+    /* ---------- עותקי ביטחון: נשמרים רק בדפדפן הזה, והשיתוף אף פעם לא נוגע בהם ----------
+       before: כל מה שהיה בדפדפן לפני הפעם הראשונה שהלוח הזה התחבר לשיתוף.  del: כל כרטיס שנמחק, כאן או אצל מישהי אחרת. */
+    var Keep = makeStore(o.idb + '-keep'), KEEP_DEL = 300, BEFORE_KEY = 'iv-board-before-' + o.id;
+    function plain(it) { var c = Object.assign({}, it); delete c._sy; return c; }
+    function keepCopy(kind, it) {
+      if (it.type === 'text' ? !(it.text && it.text.trim()) : !it.img) return Promise.resolve();
+      return Keep.put({ id: kind + ':' + it.id + (kind === 'del' ? ':' + Date.now() : ''), at: Date.now(), item: plain(it) }).then(function () {
+        if (kind !== 'del') return;
+        return Keep.all().then(function (all) {
+          all.filter(function (r) { return r.id.indexOf('del:') === 0; }).sort(function (a, b) { return b.at - a.at; })
+            .slice(KEEP_DEL).forEach(function (r) { Keep.del(r.id); });
+        });
+      }).catch(function () {});
+    }
+    function keepBefore() {
+      var done = null; try { done = localStorage.getItem(BEFORE_KEY); } catch (e) {}
+      if (done || !items.length) return Promise.resolve();
+      return Promise.all(items.map(function (it) { return keepCopy('before', it); }))
+        .then(function () { try { localStorage.setItem(BEFORE_KEY, String(Date.now())); } catch (e) {} });
     }
     function fail(e) { if (e && /permission/i.test(String(e.code || e.message))) { R = null; SYNC.denied(); where(); } }
 
@@ -429,6 +477,7 @@
       var el = card(it);
       if (el) el.remove();
       clearTimeout(saveTimers[it.id]);
+      keepCopy('del', it);
       Store.del(it.id); refresh(); renderSubs();
       if (mine && R) { R.items.child(it.id).remove().catch(fail); R.images.child(it.id).remove().catch(fail); }
     }
@@ -587,8 +636,8 @@
       it.img = img; it.iv = Date.now();
       el.querySelector('.rc-img img').src = img;
       Store.put(it); closeCrop();
-      if (R && it._sy) R.images.child(it.id).set(it.orig ? { img: it.img, orig: it.orig } : { img: it.img })
-        .then(function () { return R.items.child(it.id).set(shared(it)); }).catch(fail);
+      if (R && it._sy) sendImage(it).then(function () { if (R) return R.items.child(it.id).set(shared(it)); })
+        .catch(function (e) { if (window.console) console.warn('Board: cropped image not shared', e); });
     }
     $('cropApply').onclick = function () {
       var it = crop.it, r = crop.r, W = crop.dw, H = crop.dh;
@@ -614,13 +663,25 @@
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !cModal.hidden) closeCrop(); });
 
     /* ---------- גיבוי לקובץ ---------- */
-    $('export').onclick = function () {
-      var out = items.map(function (it) { var c = Object.assign({}, it); delete c._sy; return c; });
-      var blob = new Blob([JSON.stringify({ kind: o.exportKind, v: 1, items: out, subs: SUBS ? subs : undefined })], { type: 'application/json' });
+    function download(list, label) {
+      var blob = new Blob([JSON.stringify({ kind: o.exportKind, v: 1, items: list, subs: SUBS ? subs : undefined })], { type: 'application/json' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = o.title + '-גיבוי-' + new Date().toISOString().slice(0, 10) + '.json';
+      a.download = o.title + '-' + label + '-' + new Date().toISOString().slice(0, 10) + '.json';
       a.click();
+    }
+    $('export').onclick = function () { download(items.map(plain), 'גיבוי'); };
+    /* the newest kept copy of every card this browser had before sharing or saw deleted, as a normal backup file:
+       "העלאת קובץ" with it puts back only the cards missing from the board */
+    $('safety').onclick = function () {
+      Keep.all().then(function (all) {
+        var by = {};
+        (all || []).sort(function (a, b) { return a.at - b.at; }).forEach(function (r) { by[r.item.id] = r.item; });
+        var list = Object.keys(by).map(function (k) { return by[k]; });
+        if (!list.length) { alert('אין עדיין עותקי ביטחון בדפדפן הזה.'); return; }
+        download(list, 'עותק-ביטחון');
+        alert('נשמר קובץ עם ' + list.length + ' כרטיסים: מה שהיה בדפדפן הזה לפני השיתוף, וכל כרטיס שנמחק מאז.\nכדי להחזיר כרטיסים חסרים: "העלאת קובץ" ולבחור את הקובץ. רק מה שחסר בלוח יתווסף.');
+      }, function () { alert('לא הצלחתי לקרוא את עותקי הביטחון בדפדפן הזה.'); });
     };
     $('import').onclick = function () { $('importFile').click(); };
     /* "העלאת קובץ": תמונות (כל סוג שהדפדפן יודע להציג) נכנסות ללוח, קובץ לוח (.json) נטען כמו קודם */
@@ -700,6 +761,8 @@
       where();
       /* first: anything only this browser has goes up (old local boards); anything already shared and since deleted goes away */
       R.items.once('value').then(function (s) {
+        return keepBefore().then(function () { return s; });   // a copy of everything here, before the first merge touches anything
+      }).then(function (s) {
         var remote = s.val() || {};
         items.slice().forEach(function (it) {
           if (remote[it.id]) return;
