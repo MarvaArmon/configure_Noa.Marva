@@ -114,11 +114,15 @@
       try { localStorage.removeItem(LS_TRY); sessionStorage.removeItem(SS_LOCAL); } catch (e) {}
       modal.hidden = true; modal.querySelector('#syncPw').value = '';
     }, function (e) {
-      var n = (t.n || 0) + 1, wait = n >= 3 ? Math.min(300, 5 * Math.pow(2, n - 3)) : 0, code = e && e.code;
+      var code = String((e && e.code) || ''), wrong = /wrong-password|invalid-credential|invalid-login-credentials|invalid-password/.test(code);
+      if (code === 'auth/too-many-requests') { msg('יותר מדי ניסיונות. ההתחברות מושהית לזמן מה, אפשר לנסות שוב אחר כך.'); return; }
+      if (code === 'auth/network-request-failed') { msg('אין חיבור לאינטרנט. לבדוק ולנסות שוב.'); return; }
+      /* the key is limited to certain websites (Google Cloud > Credentials), and this address is not one of them */
+      if (/referer|blocked/i.test(code + ' ' + ((e && e.message) || ''))) { msg('המפתח של Firebase לא מאשר את הכתובת ' + location.origin + '. צריך להוסיף אותה להגבלות המפתח ב-Google Cloud, או להתחבר מהאתר המפורסם.'); return; }
+      if (!wrong) { msg('ההתחברות נכשלה (' + (code || 'שגיאה לא ידועה') + ').'); return; }
+      var n = (t.n || 0) + 1, wait = n >= 3 ? Math.min(300, 5 * Math.pow(2, n - 3)) : 0;
       ls(LS_TRY, JSON.stringify({ n: n, until: wait ? now + wait * 1000 : 0 }));
-      msg(code === 'auth/too-many-requests' ? 'יותר מדי ניסיונות. ההתחברות מושהית לזמן מה, אפשר לנסות שוב אחר כך.' :
-        code === 'auth/network-request-failed' ? 'אין חיבור לאינטרנט. לבדוק ולנסות שוב.' :
-        'סיסמה שגויה.' + (wait ? ' לחכות ' + wait + ' שניות לפני הניסיון הבא.' : ''));
+      msg('סיסמה שגויה.' + (wait ? ' לחכות ' + wait + ' שניות לפני הניסיון הבא.' : ''));
     }).then(function () { go.disabled = false; });
   }
 

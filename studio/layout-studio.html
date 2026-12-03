@@ -5046,10 +5046,14 @@ function signIn(pw){
     try{localStorage.removeItem(LS_TRY);sessionStorage.removeItem(SS_LOCAL);}catch(e){}
     $('#authModal').classList.remove('show');$('#authPw').value='';
   },function(e){
-    var n=(t.n||0)+1,wait=n>=3?Math.min(300,5*Math.pow(2,n-3)):0,code=e&&e.code;
+    var code=String((e&&e.code)||''),wrong=/wrong-password|invalid-credential|invalid-login-credentials|invalid-password/.test(code);
+    if(code==='auth/too-many-requests'){authMsg('Too many tries. Sign-in is paused for a while, try again later.');return;}
+    if(code==='auth/network-request-failed'){authMsg('No connection. Check the internet and try again.');return;}
+    if(/referer|blocked/i.test(code+' '+((e&&e.message)||''))){authMsg('The Firebase key does not allow '+location.origin+'. Add it to the website restrictions of the key in Google Cloud, or sign in on the published site.');return;}
+    if(!wrong){authMsg('Sign-in failed ('+(code||'unknown error')+').');return;}
+    var n=(t.n||0)+1,wait=n>=3?Math.min(300,5*Math.pow(2,n-3)):0;
     try{localStorage.setItem(LS_TRY,JSON.stringify({n:n,until:wait?now+wait*1000:0}));}catch(x){}
-    authMsg(code==='auth/too-many-requests'?'Too many tries. Sign-in is paused for a while, try again later.':
-      code==='auth/network-request-failed'?'No connection. Check the internet and try again.':'Wrong password.'+(wait?' Wait '+wait+' s before the next try.':''));
+    authMsg('Wrong password.'+(wait?' Wait '+wait+' s before the next try.':''));
   }).then(function(){$('#authGo').disabled=false;});
 }
 /* when this computer last typed the password (the token's auth_time), so the 30 days count from there */
