@@ -25,13 +25,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Put the Firebase key into the studio
+      - name: Put the Firebase key into the site
         env:
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
         run: |
           if [ -z "$FIREBASE_API_KEY" ]; then echo "::error::Add the FIREBASE_API_KEY secret under Settings > Secrets and variables > Actions"; exit 1; fi
-          sed -i "s|__FIREBASE_API_KEY__|${FIREBASE_API_KEY}|" studio/layout-studio.html
-          if grep -q "__FIREBASE_API_KEY__" studio/layout-studio.html; then echo "::error::The key placeholder was not replaced"; exit 1; fi
+          files=$(grep -rl --exclude-dir=.git --exclude-dir=.github "__FIREBASE_API_KEY__" . || true)
+          if [ -z "$files" ]; then echo "::error::No file contains the key placeholder"; exit 1; fi
+          echo "$files" | while read -r f; do sed -i "s|__FIREBASE_API_KEY__|${FIREBASE_API_KEY}|g" "$f"; echo "Key put into $f"; done
+          if grep -rq --exclude-dir=.git --exclude-dir=.github "__FIREBASE_API_KEY__" .; then echo "::error::A key placeholder was not replaced"; exit 1; fi
 
       - uses: actions/configure-pages@v5
 

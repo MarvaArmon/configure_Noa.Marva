@@ -7,6 +7,7 @@
     { key: 'spec', href: 'spec.html', label: 'מסמך אפיון' },
     { key: 'components', href: 'components.html', label: 'רכיבים' },
     { key: 'references', href: 'references.html', label: 'רפרנסים' },
+    { key: 'submissions', href: 'submissions.html', label: 'הגשות וסקיצות' },
     { key: 'studio', href: 'studio/layout-studio.html', label: 'Layout Studio ↗', ext: true }
   ];
 
